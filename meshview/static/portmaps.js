@@ -1,5 +1,6 @@
 // Shared port label/color definitions for UI pages.
 // Port numbers defined in: https://github.com/meshtastic/protobufs/blob/master/meshtastic/portnums.proto
+// 354 (OnDemand) is not upstream: MT_SW firmware answers OnDemand diagnostic requests on it.
 window.PORT_LABEL_MAP = {
     0: MeshI18n.t("Unknown"),
     1: MeshI18n.t("Text"),
@@ -34,6 +35,7 @@ window.PORT_LABEL_MAP = {
     77: "Cayenne",
     256: MeshI18n.t("Private App"),
     257: MeshI18n.t("ATAK Forwarder"),
+    354: "OnDemand",
 };
 
 window.PORT_COLOR_MAP = {
@@ -70,6 +72,7 @@ window.PORT_COLOR_MAP = {
     77: "#4db6ac",  // teal accent - Cayenne
     256: "#757575", // dark gray - Private App
     257: "#1976d2", // blue - ATAK Forwarder
+    354: "#ab47bc", // orchid - OnDemand (MT_SW)
 };
 
 // Aliases for pages that expect different names.

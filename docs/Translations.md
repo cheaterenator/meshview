@@ -1,10 +1,10 @@
 # Translating Meshview
 
-Set `[site] language` in `config.ini` to `en`, `es`, or `ru`, then restart the web
+Set `[site] language` in `config.ini` to `en`, `es`, `pl`, or `ru`, then restart the web
 server and reload the page. Language catalogs live in `meshview/lang/`.
 
 The `ui` section uses the English source text as its key. Add the same key to
-all three catalogs, with English, Spanish, and Russian values respectively.
+all four catalogs, with English, Spanish, Polish, and Russian values respectively.
 Keep named placeholders such as `{count}` unchanged; their order can differ.
 Missing keys fall back to English. Existing page-specific sections remain
 supported and also receive English defaults through `/api/lang`.
@@ -59,7 +59,7 @@ node scripts/build-api-docs.mjs
 ```
 
 The builder marks prose fragments for translation while preserving code
-examples and endpoint identifiers. Add new prose keys to the three `ui`
+examples and endpoint identifiers. Add new prose keys to the four `ui`
 catalogs after regenerating. Do not hand-edit the generated `static/api.html`.
 
 ## Validation

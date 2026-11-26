@@ -9,8 +9,11 @@ import os
 import re
 
 from aiohttp import web
+from google.protobuf import json_format
 from sqlalchemy import func, select
 
+from meshtastic.protobuf.mesh_pb2 import Routing
+from meshtastic.protobuf.ondemand_pb2 import OnDemandResponse, OnDemandType
 from meshtastic.protobuf.portnums_pb2 import PortNum
 from meshview import database, decode_payload, store, traceroute
 from meshview.__version__ import __version__, _git_revision_short, get_version_info
@@ -1318,6 +1321,143 @@ async def api_node_qr(request):
         logger.error(f"Error generating QR URL for node {node_id}: {e}")
         logger.error(traceback.format_exc())
         return web.json_response({"error": f"Failed to generate URL: {str(e)}"}, status=500)
+
+
+# /api/node/{node_id}/local_stats: default window, and how many packets of each port to read.
+# MT_SW firmware broadcasts LocalStats at most every 30 minutes, so the limit covers the window.
+LOCAL_STATS_DEFAULT_DAYS = 7
+LOCAL_STATS_PACKET_LIMIT = 1000
+LOCAL_STATS_VARIANTS = ("local_stats", "local_stats_extended")
+# A multi-packet OnDemand answer (packet_total > 1) arrives as one burst; only parts this close
+# to the newest one are taken as belonging to the same answer.
+ONDEMAND_PART_WINDOW_US = 10 * 60 * 1_000_000
+
+
+def _message_to_dict(message):
+    """MessageToDict that also keeps fields without presence that hold 0.
+
+    Most LocalStats fields are plain proto3 fields, where 0 is a real reading. The option was
+    renamed in protobuf 5.26.
+    """
+    try:
+        return json_format.MessageToDict(
+            message,
+            preserving_proto_field_name=True,
+            always_print_fields_with_no_presence=True,
+        )
+    except TypeError:
+        return json_format.MessageToDict(
+            message, preserving_proto_field_name=True, including_default_value_fields=True
+        )
+
+
+def _ondemand_answer(parts):
+    """Put the newest OnDemand answer of one type back together from its packets.
+
+    parts: (packet, OnDemand) pairs of a single response type, newest first.
+    """
+    newest_packet, newest = parts[0]
+    total = newest.packet_total or 1
+    by_index = {}
+    for packet, ondemand in parts:
+        if newest_packet.import_time_us - packet.import_time_us > ONDEMAND_PART_WINDOW_US:
+            break
+        if (ondemand.packet_total or 1) == total:
+            by_index.setdefault(ondemand.packet_index, ondemand.response)
+        if len(by_index) == total:
+            break
+
+    response = OnDemandResponse()
+    for index in sorted(by_index):
+        response.MergeFrom(by_index[index])
+
+    data_type = response.WhichOneof("response_data")
+    data = _message_to_dict(getattr(response, data_type))
+    if data_type == "routing_errors":
+        for entry in data.get("routing_errors", []):
+            entry["name"] = decode_payload.enum_name(Routing.Error, entry.get("num", 0))
+
+    return {
+        "import_time_us": newest_packet.import_time_us,
+        "to_node_id": newest_packet.to_node_id,
+        "response_type": decode_payload.enum_name(OnDemandType, response.response_type),
+        "packet_total": total,
+        "packets_received": len(by_index),
+        "data_type": data_type,
+        "data": data,
+    }
+
+
+@routes.get("/api/node/{node_id}/local_stats")
+async def api_node_local_stats(request):
+    """LocalStats / LocalStatsExtended telemetry and OnDemand answers sent by one node."""
+    try:
+        node_id = parse_db_int(request.match_info["node_id"], 0)
+    except (KeyError, ValueError):
+        return web.json_response({"error": "Invalid node_id"}, status=400)
+
+    since = _query_int(request, "since")
+    if since is None:
+        now_us = int(datetime.datetime.now().timestamp() * 1_000_000)
+        since = now_us - LOCAL_STATS_DEFAULT_DAYS * 86400 * 1_000_000
+
+    try:
+        telemetry_packets = await store.get_packets(
+            from_node_id=node_id,
+            portnum=PortNum.TELEMETRY_APP,
+            after=since,
+            limit=LOCAL_STATS_PACKET_LIMIT,
+        )
+        ondemand_packets = await store.get_packets(
+            from_node_id=node_id,
+            portnum=decode_payload.ONDEMAND_PORTNUM,
+            after=since,
+            limit=LOCAL_STATS_PACKET_LIMIT,
+        )
+
+        stats = {variant: [] for variant in LOCAL_STATS_VARIANTS}
+        # Packets come newest first; the series are returned oldest first.
+        for packet in reversed(telemetry_packets):
+            _, payload = decode_payload.decode(packet)
+            variant = payload.WhichOneof("variant") if payload is not None else None
+            if variant not in stats:
+                continue
+            entry = {"import_time_us": packet.import_time_us, "time": payload.time}
+            entry.update(_message_to_dict(getattr(payload, variant)))
+            stats[variant].append(entry)
+
+        node_stats = []
+        parts_by_type = {}
+        for packet in ondemand_packets:
+            _, payload = decode_payload.decode(packet)
+            if payload is None or payload.WhichOneof("variant") != "response":
+                continue
+            # Firmware that predates a request answers UNKNOWN_TYPE without any data.
+            data_type = payload.response.WhichOneof("response_data")
+            if data_type is None:
+                continue
+            parts_by_type.setdefault(payload.response.response_type, []).append((packet, payload))
+            if data_type == "node_stats":
+                entry = {"import_time_us": packet.import_time_us}
+                entry.update(_message_to_dict(payload.response.node_stats))
+                node_stats.append(entry)
+        node_stats.reverse()
+
+        ondemand = [_ondemand_answer(parts) for _, parts in sorted(parts_by_type.items())]
+    except Exception as e:
+        logger.error(f"Error in /api/node/{node_id}/local_stats: {e}")
+        return web.json_response({"error": "Failed to fetch local stats"}, status=500)
+
+    return web.json_response(
+        {
+            "node_id": node_id,
+            "since": since,
+            "local_stats": stats["local_stats"],
+            "local_stats_extended": stats["local_stats_extended"],
+            "node_stats": node_stats,
+            "ondemand": ondemand,
+        }
+    )
 
 
 @routes.get("/api/coverage/{node_id}")

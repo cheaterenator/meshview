@@ -118,10 +118,10 @@ body { background:var(--mesh-page); color:var(--mesh-text); }
 <body>
 <header><div class="header-inner"><a class="brand" href="/"><img src="/static/meshview-icon.svg" alt="" width="32" height="32">Meshview</a><span data-i18n="API reference">API reference</span><a class="home-link" href="/"><span data-i18n="Home ↗">Home ↗</span></a><button class="mesh-theme-toggle" type="button" data-theme-toggle data-i18n-aria-label="Switch to night mode" aria-label="Switch to night mode" aria-pressed="false">☾</button></div></header>
 <main>
-<details class="api-index"><summary><span data-i18n="Browse all 16 endpoints">Browse all 16 endpoints</span></summary><nav data-i18n-aria-label="API endpoints" aria-label="API endpoints"><ul><li><a href="#get-api-nodes">GET /api/nodes</a></li><li><a href="#get-api-packets">GET /api/packets</a></li><li><a href="#get-api-channels">GET /api/channels</a></li><li><a href="#get-api-stats">GET /api/stats</a></li><li><a href="#get-api-stats-count">GET /api/stats/count</a></li><li><a href="#get-api-stats-top">GET /api/stats/top</a></li><li><a href="#get-api-edges">GET /api/edges</a></li><li><a href="#get-api-snapshots-daily">GET /api/snapshots/daily</a></li><li><a href="#get-api-config">GET /api/config</a></li><li><a href="#get-api-lang">GET /api/lang</a></li><li><a href="#get-api-packets-seen-packet-id">GET /api/packets_seen/{packet_id}</a></li><li><a href="#get-api-traceroute-packet-id">GET /api/traceroute/{packet_id}</a></li><li><a href="#get-health">GET /health</a></li><li><a href="#get-version">GET /version</a></li><li><a href="#get-api-node-node-id-qr">GET /api/node/{node_id}/qr</a></li><li><a href="#get-api-coverage-node-id">GET /api/coverage/{node_id}</a></li></ul></nav></details>
+<details class="api-index"><summary><span data-i18n="Browse all 17 endpoints">Browse all 17 endpoints</span></summary><nav data-i18n-aria-label="API endpoints" aria-label="API endpoints"><ul><li><a href="#get-api-nodes">GET /api/nodes</a></li><li><a href="#get-api-packets">GET /api/packets</a></li><li><a href="#get-api-channels">GET /api/channels</a></li><li><a href="#get-api-stats">GET /api/stats</a></li><li><a href="#get-api-stats-count">GET /api/stats/count</a></li><li><a href="#get-api-stats-top">GET /api/stats/top</a></li><li><a href="#get-api-edges">GET /api/edges</a></li><li><a href="#get-api-snapshots-daily">GET /api/snapshots/daily</a></li><li><a href="#get-api-config">GET /api/config</a></li><li><a href="#get-api-lang">GET /api/lang</a></li><li><a href="#get-api-packets-seen-packet-id">GET /api/packets_seen/{packet_id}</a></li><li><a href="#get-api-traceroute-packet-id">GET /api/traceroute/{packet_id}</a></li><li><a href="#get-health">GET /health</a></li><li><a href="#get-version">GET /version</a></li><li><a href="#get-api-node-node-id-qr">GET /api/node/{node_id}/qr</a></li><li><a href="#get-api-coverage-node-id">GET /api/coverage/{node_id}</a></li><li><a href="#get-api-node-node-id-local-stats">GET /api/node/{node_id}/local_stats</a></li></ul></nav></details>
 <h1 id="api-documentation"><span data-i18n="API Documentation">API Documentation</span></h1>
 <p><span data-i18n="Base URL:">Base URL:</span> <code>http(s)://&lt;host&gt;</code></p>
-<p><span data-i18n="This reference covers all 16 GET routes registered in">This reference covers all 16 GET routes registered in</span> <code>meshview/web_api/api.py</code><span data-i18n=", including">, including</span> <code>/health</code> <span data-i18n="and">and</span> <code>/version</code><span data-i18n=". The browser version is served at">. The browser version is served at</span> <code>/api.html</code><span data-i18n=". Responses below are illustrative examples; actual values depend on stored data. Regenerate the browser reference after editing this file with">. Responses below are illustrative examples; actual values depend on stored data. Regenerate the browser reference after editing this file with</span> <code>node scripts/build-api-docs.mjs</code>.</p>
+<p><span data-i18n="This reference covers all 17 GET routes registered in">This reference covers all 17 GET routes registered in</span> <code>meshview/web_api/api.py</code><span data-i18n=", including">, including</span> <code>/health</code> <span data-i18n="and">and</span> <code>/version</code><span data-i18n=". The browser version is served at">. The browser version is served at</span> <code>/api.html</code><span data-i18n=". Responses below are illustrative examples; actual values depend on stored data. Regenerate the browser reference after editing this file with">. Responses below are illustrative examples; actual values depend on stored data. Regenerate the browser reference after editing this file with</span> <code>node scripts/build-api-docs.mjs</code>.</p>
 <h2 id="conventions"><span data-i18n="Conventions">Conventions</span></h2>
 <ul><li><span data-i18n="Successful API responses are JSON. Explicit validation errors usually return JSON with an">Successful API responses are JSON. Explicit validation errors usually return JSON with an</span> <code>error</code> <span data-i18n="field. Some unhandled errors return HTTP 500 with a plain-text body; check HTTP status and Content-Type before parsing an error response.">field. Some unhandled errors return HTTP 500 with a plain-text body; check HTTP status and Content-Type before parsing an error response.</span></li><li><span data-i18n="All routes are read-only. The application does not require an API token; a reverse proxy may impose authentication. There are no application-level write endpoints.">All routes are read-only. The application does not require an API token; a reverse proxy may impose authentication. There are no application-level write endpoints.</span></li><li><code>*_us</code> <span data-i18n="timestamps and">timestamps and</span> <code>since</code> <span data-i18n="use microseconds since the Unix epoch. Snapshot dates and statistics buckets use UTC. Node latitude/longitude integers must be divided by 10,000,000 to obtain degrees; coverage coordinates are already degrees.">use microseconds since the Unix epoch. Snapshot dates and statistics buckets use UTC. Node latitude/longitude integers must be divided by 10,000,000 to obtain degrees; coverage coordinates are already degrees.</span></li><li><span data-i18n="Packet">Packet</span> <code>id</code> <span data-i18n="and">and</span> <code>storage_id</code> <span data-i18n="are database row IDs. Use these for the">are database row IDs. Use these for the</span> <code>packet_id</code> <span data-i18n="query/path parameters on packet, observation, count, and traceroute endpoints. A response field named">query/path parameters on packet, observation, count, and traceroute endpoints. A response field named</span> <code>packet_id</code> <span data-i18n="on a packet object is instead its over-the-air Meshtastic ID.">on a packet object is instead its over-the-air Meshtastic ID.</span> <code>reply_id</code><span data-i18n=", when present, is also an over-the-air ID. These ID types are not interchangeable. Node IDs are numeric Meshtastic node numbers; the node object&#39;s">, when present, is also an over-the-air ID. These ID types are not interchangeable. Node IDs are numeric Meshtastic node numbers; the node object&#39;s</span> <code>id</code> <span data-i18n="is a separate string identifier.">is a separate string identifier.</span></li><li><span data-i18n="Use decimal node IDs throughout. The packet sender/recipient filters and the QR and coverage paths also accept Python-style">Use decimal node IDs throughout. The packet sender/recipient filters and the QR and coverage paths also accept Python-style</span> <code>0x</code> <span data-i18n="hexadecimal numbers. This is not supported consistently by the other routes.">hexadecimal numbers. This is not supported consistently by the other routes.</span></li><li><span data-i18n="Public broadcast text is readable. Direct text messages on port 1 are returned as">Public broadcast text is readable. Direct text messages on port 1 are returned as</span> <code>&lt;redacted&gt;</code><span data-i18n=". Request chat with">. Request chat with</span> <code>/api/packets?portnum=1</code><span data-i18n="; there is no">; there is no</span> <code>/api/chat</code> <span data-i18n="route. Do not treat a decoded">route. Do not treat a decoded</span> <code>payload</code> <span data-i18n="string as trusted HTML.">string as trusted HTML.</span></li></ul>
 <h2 id="quick-examples"><span data-i18n="Quick examples">Quick examples</span></h2>
@@ -538,6 +538,75 @@ LocalChat = #18aa18</code></pre>
 }</code></pre>
 <p><code>points</code> <span data-i18n="contains">contains</span> <code>[latitude, longitude, received_power_dbm]</code> <span data-i18n="triples. Min/max values provide a color-scale range, extended from the defaults to include computed values. An empty perimeter or point list is a valid result when no samples qualify.">triples. Min/max values provide a color-scale range, extended from the defaults to include computed values. An empty perimeter or point list is a valid result when no samples qualify.</span></p>
 <p><span data-i18n="Errors: HTTP 400 for invalid IDs, nonnumeric/nonfinite/out-of-range parameters, or an excessive radius/step ratio; HTTP 404 for an unknown node or missing/zero-valued stored coordinates; HTTP 503 when">Errors: HTTP 400 for invalid IDs, nonnumeric/nonfinite/out-of-range parameters, or an excessive radius/step ratio; HTTP 404 for an unknown node or missing/zero-valued stored coordinates; HTTP 503 when</span> <code>pyitm</code> <span data-i18n="is unavailable. Dependency availability is checked before numeric query validation and node lookup. Unexpected model/storage failures can return HTTP 500.">is unavailable. Dependency availability is checked before numeric query validation and node lookup. Unexpected model/storage failures can return HTTP 500.</span></p>
+<hr>
+</section>
+<h2 id="14-node-device-statistics-mt-sw"><span data-i18n="14. Node Device Statistics (MT_SW)">14. Node Device Statistics (MT_SW)</span></h2>
+<section class="endpoint" id="get-api-node-node-id-local-stats"><h3><span class="method">GET</span> <code>/api/node/{node_id}/local_stats</code></h3>
+<p><span data-i18n="Returns the device statistics a node sent:">Returns the device statistics a node sent:</span> <code>LocalStats</code> <span data-i18n="telemetry, the MT_SW firmware&#39;s">telemetry, the MT_SW firmware&#39;s</span> <code>LocalStatsExtended</code> <span data-i18n="telemetry, and its answers to MT_SW OnDemand diagnostic requests on port 354 (see">telemetry, and its answers to MT_SW OnDemand diagnostic requests on port 354 (see</span> <code>scripts/mtsw_protos/ondemand.proto</code><span data-i18n="). This route is a local MT_SW addition, not part of upstream Meshview.">). This route is a local MT_SW addition, not part of upstream Meshview.</span></p>
+<p><span data-i18n="Path Parameters">Path Parameters</span></p>
+<ul><li><code>node_id</code> <span data-i18n="(required, int): Node number in decimal or">(required, int): Node number in decimal or</span> <code>0x</code> <span data-i18n="hexadecimal form.">hexadecimal form.</span></li></ul>
+<p><span data-i18n="Query Parameters">Query Parameters</span></p>
+<ul><li><code>since</code> <span data-i18n="(optional, int): Only packets imported after this microsecond timestamp. Default: the last 7 days.">(optional, int): Only packets imported after this microsecond timestamp. Default: the last 7 days.</span></li></ul>
+<p><span data-i18n="Notes">Notes</span></p>
+<ul><li><span data-i18n="Up to 1000 telemetry and 1000 OnDemand packets are read.">Up to 1000 telemetry and 1000 OnDemand packets are read.</span></li><li><code>local_stats</code>, <code>local_stats_extended</code><span data-i18n=", and">, and</span> <code>node_stats</code> <span data-i18n="(the">(the</span> <code>RESPONSE_NODE_STATS</code> <span data-i18n="answers) are time series, oldest first. Each entry has">answers) are time series, oldest first. Each entry has</span> <code>import_time_us</code> <span data-i18n="plus the protobuf fields under their proto names.">plus the protobuf fields under their proto names.</span></li><li><span data-i18n="Fields without presence are always included, so a">Fields without presence are always included, so a</span> <code>0</code> <span data-i18n="is a reading, not a missing value.">is a reading, not a missing value.</span> <code>NodeStats</code> <span data-i18n="fields are optional and appear only when the node sent them.">fields are optional and appear only when the node sent them.</span></li><li><code>ondemand</code> <span data-i18n="holds the newest answer of every response type, ordered by type. An answer sent in several packets (">holds the newest answer of every response type, ordered by type. An answer sent in several packets (</span><code>packet_total</code> <span data-i18n="greater than 1) is merged from the parts that arrived within 10 minutes of the newest one;">greater than 1) is merged from the parts that arrived within 10 minutes of the newest one;</span> <code>packets_received</code> <span data-i18n="says how many were found.">says how many were found.</span></li><li><code>data_type</code> <span data-i18n="names the">names the</span> <code>OnDemandResponse.response_data</code> <span data-i18n="field that">field that</span> <code>data</code> <span data-i18n="holds. Routing error entries also get the">holds. Routing error entries also get the</span> <code>name</code> <span data-i18n="of their">of their</span> <code>Routing.Error</code>.</li></ul>
+<p><span data-i18n="Response Example">Response Example</span></p>
+<pre><code class="language-json">{
+  &quot;node_id&quot;: 1234,
+  &quot;since&quot;: 1735765323456789,
+  &quot;local_stats&quot;: [
+    {
+      &quot;import_time_us&quot;: 1736370123456789,
+      &quot;time&quot;: 1736370120,
+      &quot;uptime_seconds&quot;: 86400,
+      &quot;channel_utilization&quot;: 12.5,
+      &quot;air_util_tx&quot;: 1.2,
+      &quot;num_packets_tx&quot;: 310,
+      &quot;num_packets_rx&quot;: 2140,
+      &quot;num_packets_rx_bad&quot;: 12,
+      &quot;num_online_nodes&quot;: 24,
+      &quot;num_total_nodes&quot;: 80,
+      &quot;num_rx_dupe&quot;: 640,
+      &quot;num_tx_relay&quot;: 150,
+      &quot;num_tx_relay_canceled&quot;: 40,
+      &quot;heap_total_bytes&quot;: 327680,
+      &quot;heap_free_bytes&quot;: 120000,
+      &quot;num_tx_dropped&quot;: 0,
+      &quot;noise_floor&quot;: -112
+    }
+  ],
+  &quot;local_stats_extended&quot;: [
+    {
+      &quot;import_time_us&quot;: 1736370123456789,
+      &quot;time&quot;: 1736370120,
+      &quot;memory_free_cheap&quot;: 98000,
+      &quot;memory_total&quot;: 327680,
+      &quot;cpu_usage_percent&quot;: 7,
+      &quot;flash_used_bytes&quot;: 1900000,
+      &quot;flash_total_bytes&quot;: 4194304,
+      &quot;memory_psram_free&quot;: 0,
+      &quot;memory_psram_total&quot;: 0,
+      &quot;wifi_rssi&quot;: -61,
+      &quot;wifi_drops&quot;: 2,
+      &quot;wifi_drop_reason&quot;: 200,
+      &quot;ble_rssi&quot;: 0
+    }
+  ],
+  &quot;node_stats&quot;: [
+    { &quot;import_time_us&quot;: 1736370123456789, &quot;battery_level&quot;: 87, &quot;voltage&quot;: 4.01, &quot;uptime_seconds&quot;: 86400 }
+  ],
+  &quot;ondemand&quot;: [
+    {
+      &quot;import_time_us&quot;: 1736370123456789,
+      &quot;to_node_id&quot;: 5678,
+      &quot;response_type&quot;: &quot;RESPONSE_PING&quot;,
+      &quot;packet_total&quot;: 1,
+      &quot;packets_received&quot;: 1,
+      &quot;data_type&quot;: &quot;ping&quot;,
+      &quot;data&quot;: { &quot;rx_rssi&quot;: -98, &quot;snr&quot;: 6.25, &quot;hop_count&quot;: 1 }
+    }
+  ]
+}</code></pre>
+<p><span data-i18n="Errors: HTTP 400 for invalid node IDs or a non-integer">Errors: HTTP 400 for invalid node IDs or a non-integer</span> <code>since</code><span data-i18n="; HTTP 500 for storage failures.">; HTTP 500 for storage failures.</span></p>
 </section>
 </main>
 <footer><span data-i18n="Source: docs/API_Documentation.md · Generated with node scripts/build-api-docs.mjs">Source: docs/API_Documentation.md · Generated with node scripts/build-api-docs.mjs</span></footer>

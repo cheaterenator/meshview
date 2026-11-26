@@ -1,0 +1,19 @@
+version: '3.8'
+
+services:
+  meshview:
+    build:
+      context: ~/meshview-4.0.0
+      dockerfile: Containerfile
+    image: meshview:mtswview
+    container_name: meshview
+    restart: unless-stopped
+    ports:
+      - "18081:8081"
+    volumes:
+      - ./config:/etc/meshview
+      - ./data:/var/lib/meshview
+      - ./logs:/var/log/meshview
+      - ./backups:/var/lib/meshview/backups
+    environment:
+      - TZ=Europe/Warsaw

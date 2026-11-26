@@ -28,6 +28,17 @@
 .qr-url { display:block; max-height:80px; overflow:auto; overflow-wrap:anywhere; font:11px/1.6 monospace; color:var(--mesh-muted); }
 .qr-actions { display:flex; justify-content:center; }
 .mesh-data-page .copied { background:#e8f5ee; color:#187346; }
+/* MT_SW device statistics (LocalStats, LocalStatsExtended, OnDemand) */
+.stats-panel { background:var(--mesh-surface); border:1px solid var(--mesh-border); border-radius:9px; margin-bottom:20px; overflow:hidden; }
+.stats-age { color:var(--mesh-muted); font-size:12px; font-weight:400; }
+.stats-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; padding:16px 20px; }
+.stat-tile { background:var(--mesh-page); border:1px solid var(--mesh-border); border-radius:6px; padding:8px 12px; }
+.stat-label { color:var(--mesh-muted); font-size:12px; }
+.stat-value { color:var(--mesh-text); font-size:15px; font-weight:600; overflow-wrap:anywhere; }
+.stats-table-wrap { max-height:360px; overflow:auto; }
+.stats-empty { padding:16px 20px; color:var(--mesh-muted); }
+.stats-pre { margin:0; padding:16px 20px; font:12px/1.6 ui-monospace,Consolas,monospace; color:var(--mesh-text); }
+.stats-section-title { font-size:18px; font-weight:600; margin:8px 0 14px; }
 @media(max-width:900px) { .node-info { grid-template-columns:minmax(0,1fr); gap:10px; } }
 @media(max-width:700px) { .chart-header { padding:12px; } .chart-actions button { padding:6px 8px; } }
 </style>
@@ -138,6 +149,11 @@
         </div>
         <div id="chart_environment" style="height:380px;"></div>
     </div>
+
+    <!-- MT_SW firmware statistics, filled in by loadDeviceStats() -->
+    <div id="local_stats_section" style="display:none;"></div>
+    <div id="local_stats_extended_section" style="display:none;"></div>
+    <div id="ondemand_section" style="display:none;"></div>
 
     <!-- Neighbor chart -->
 <!-- Neighbor Time-Series Chart -->
@@ -1348,6 +1364,554 @@ async function loadPacketHistogram() {
 
 
 /* ======================================================
+    MT_SW DEVICE STATISTICS
+
+    LocalStats (telemetry), LocalStatsExtended (MT_SW
+    telemetry) and OnDemand answers (port 354), all read
+    from /api/node/{id}/local_stats for the last
+    DEVICE_STATS_WINDOW_DAYS. A section stays hidden when
+    the node sent nothing of its kind.
+   ====================================================== */
+
+const DEVICE_STATS_WINDOW_DAYS = 7;
+const STATS_TEXT_COLOR = '#64748b';
+
+const statsCharts = [];   // echarts instances, resized together
+const statsCsv = {};      // chart type -> { header, rows } for Export CSV
+
+const STAT_COLORS = {
+    blue:   'rgba(79,155,255,1)',
+    green:  'rgba(80,200,90,1)',
+    red:    'rgba(235,82,82,1)',
+    yellow: 'rgba(240,190,50,1)',
+    pink:   'rgba(235,90,190,1)',
+    orange: 'rgba(255,138,82,1)',
+    purple: 'rgba(150,120,220,1)',
+    cyan:   'rgba(38,178,198,1)'
+};
+
+// Most common ESP-IDF wifi_err_reason_t values, for LocalStatsExtended.wifi_drop_reason.
+const WIFI_DROP_REASONS = {
+    1: "UNSPECIFIED", 2: "AUTH_EXPIRE", 3: "AUTH_LEAVE", 4: "ASSOC_EXPIRE",
+    5: "ASSOC_TOOMANY", 6: "NOT_AUTHED", 7: "NOT_ASSOCED", 8: "ASSOC_LEAVE",
+    15: "4WAY_HANDSHAKE_TIMEOUT", 200: "BEACON_TIMEOUT", 201: "NO_AP_FOUND",
+    202: "AUTH_FAIL", 203: "ASSOC_FAIL", 204: "HANDSHAKE_TIMEOUT", 205: "CONNECTION_FAIL"
+};
+
+function fmtDecimal(v, digits) {
+    return Number(v).toLocaleString(MeshI18n.language, {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits
+    });
+}
+
+function fmtNumber(v)   { return Number(v).toLocaleString(MeshI18n.language); }
+function fmtPercent(v)  { return `${fmtDecimal(v, 1)} %`; }
+function fmtVolts(v)    { return `${fmtDecimal(v, 2)} V`; }
+function fmtMilliamps(v){ return `${fmtDecimal(v, 1)} mA`; }
+function fmtDb(v)       { return `${fmtDecimal(v, 2)} dB`; }
+// 0 means "not measured" / "not connected" for the noise floor and the RSSI fields.
+function fmtDbm(v)      { return v ? `${v} dBm` : "—"; }
+function fmtBool(v)     { return v ? MeshI18n.t("Yes") : MeshI18n.t("No"); }
+// 0 asks the firmware for its default interval.
+function fmtInterval(v) { return v ? fmtDuration(v) : MeshI18n.t("Default"); }
+// Meshtastic reports 101 % when the node runs on external power.
+function fmtBattery(v)  { return Number(v) > 100 ? MeshI18n.t("Powered") : `${v} %`; }
+
+function fmtBytes(v) {
+    const n = Number(v);
+    if (n >= 1024 * 1024) return `${fmtDecimal(n / 1024 / 1024, 2)} MiB`;
+    if (n >= 1024) return `${fmtDecimal(n / 1024, 1)} KiB`;
+    return `${n} B`;
+}
+
+function fmtDuration(seconds) {
+    let s = Math.floor(Number(seconds));
+    const d = Math.floor(s / 86400); s %= 86400;
+    const h = Math.floor(s / 3600);  s %= 3600;
+    const m = Math.floor(s / 60);    s %= 60;
+    if (d) return `${d}d ${h}h ${m}m`;
+    if (h) return `${h}h ${m}m`;
+    return `${m}m ${s}s`;
+}
+
+function fmtWifiReason(v) {
+    if (!v) return "—";
+    return WIFI_DROP_REASONS[v] ? `${v} (${WIFI_DROP_REASONS[v]})` : String(v);
+}
+
+// Field name -> [English label, formatter]. The order is the order of the tiles. Labels are
+// translated through the ui catalog; fields not listed here are shown with their raw name.
+const STAT_FIELDS = {
+    uptime_seconds:        ["Uptime", fmtDuration],
+    battery_level:         ["Battery", fmtBattery],
+    voltage:               ["Voltage", fmtVolts],
+    channel_utilization:   ["Channel utilization", fmtPercent],
+    air_util_tx:           ["Air util TX", fmtPercent],
+    num_packets_tx:        ["Packets TX", fmtNumber],
+    num_packets_rx:        ["Packets RX", fmtNumber],
+    num_packets_rx_bad:    ["Packets RX bad", fmtNumber],
+    num_rx_dupe:           ["RX duplicates", fmtNumber],
+    num_tx_relay:          ["TX relayed", fmtNumber],
+    num_tx_relay_canceled: ["TX relay canceled", fmtNumber],
+    num_tx_dropped:        ["TX dropped (queue full)", fmtNumber],
+    num_online_nodes:      ["Nodes online", fmtNumber],
+    num_total_nodes:       ["Nodes total", fmtNumber],
+    noise_floor:           ["Noise floor", fmtDbm],
+    heap_free_bytes:       ["Heap free", fmtBytes],
+    heap_total_bytes:      ["Heap total", fmtBytes],
+    cpu_usage_percent:     ["CPU usage", v => `${v} %`],
+    memory_free_cheap:     ["Memory free", fmtBytes],
+    memory_total:          ["Memory total", fmtBytes],
+    memory_psram_free:     ["PSRAM free", fmtBytes],
+    memory_psram_total:    ["PSRAM total", fmtBytes],
+    flash_used_bytes:      ["Flash used", fmtBytes],
+    flash_total_bytes:     ["Flash total", fmtBytes],
+    wifi_rssi:             ["Wi-Fi RSSI", fmtDbm],
+    wifi_drops:            ["Wi-Fi drops", fmtNumber],
+    wifi_drop_reason:      ["Last Wi-Fi drop reason", fmtWifiReason],
+    ble_rssi:              ["BLE RSSI", fmtDbm],
+    reboots:               ["Reboots", fmtNumber],
+    rx_total_bytes:        ["RX total", fmtBytes],
+    tx_total_bytes:        ["TX total", fmtBytes],
+    flood_counter:         ["Flood routed", fmtNumber],
+    nexthop_counter:       ["Next-hop routed", fmtNumber],
+    blocked_by_hoplimit:   ["Blocked by hop limit", fmtNumber],
+    ch1_voltage:           ["Ch1 voltage", fmtVolts],
+    ch1_current:           ["Ch1 current", fmtMilliamps],
+    ch2_voltage:           ["Ch2 voltage", fmtVolts],
+    ch2_current:           ["Ch2 current", fmtMilliamps],
+    ch3_voltage:           ["Ch3 voltage", fmtVolts],
+    ch3_current:           ["Ch3 current", fmtMilliamps],
+    firmware_version:      ["Firmware", String],
+    fw_plus_version:       ["MT_SW firmware version", String],
+    version_number:        ["MT_SW firmware version", String],
+    rx_rssi:               ["RSSI", fmtDbm],
+    snr:                   ["SNR", fmtDb],
+    hop_count:             ["Hops", fmtNumber],
+    enabled:               ["Enabled", fmtBool],
+    interval_secs:         ["Interval", fmtInterval],
+    local_stats_enabled:                ["Local stats", fmtBool],
+    local_stats_interval_secs:          ["Local stats interval", fmtInterval],
+    local_stats_extended_enabled:       ["Extended local stats", fmtBool],
+    local_stats_extended_interval_secs: ["Extended local stats interval", fmtInterval]
+};
+
+// data_type of an OnDemand answer -> [icon, English title].
+const ONDEMAND_TYPES = {
+    node_stats:                   ["🧾", "Node Stats"],
+    ping:                         ["🏓", "Ping"],
+    node_list:                    ["👥", "Nodes Online"],
+    rx_packet_history:            ["📥", "RX Packet History"],
+    rx_avg_time_history:          ["⏱️", "RX Average Time History"],
+    port_counter_history:         ["🔢", "Port Counters"],
+    exchange_packet_log:          ["🔁", "Packet Exchange Log"],
+    air_activity_history:         ["📻", "Air Activity History"],
+    fw_plus_version:              ["🏷️", "MT_SW Firmware Version"],
+    routing_errors:               ["⚠️", "Routing Errors"],
+    sniffer_state:                ["🕵️", "Sniffer State"],
+    node_stats_broadcast_config:  ["⚙️", "Node Stats Broadcast Config"],
+    local_stats_broadcast_config: ["⚙️", "Local Stats Broadcast Config"]
+};
+
+// Translated label of a stats field, also used for chart series and table headers.
+function fieldLabel(key, unit = "") {
+    const label = STAT_FIELDS[key] ? MeshI18n.t(STAT_FIELDS[key][0]) : key.replace(/_/g, " ");
+    return unit ? `${label} (${unit})` : label;
+}
+
+// A function, not a constant: the labels are translated when the charts are drawn.
+function packetCounterSeries() {
+    return [
+        [fieldLabel("num_packets_tx"),        STAT_COLORS.blue,   r => r.num_packets_tx],
+        [fieldLabel("num_packets_rx"),        STAT_COLORS.green,  r => r.num_packets_rx],
+        [fieldLabel("num_packets_rx_bad"),    STAT_COLORS.red,    r => r.num_packets_rx_bad],
+        [fieldLabel("num_rx_dupe"),           STAT_COLORS.yellow, r => r.num_rx_dupe],
+        [fieldLabel("num_tx_relay"),          STAT_COLORS.pink,   r => r.num_tx_relay],
+        [fieldLabel("num_tx_relay_canceled"), STAT_COLORS.orange, r => r.num_tx_relay_canceled],
+        [fieldLabel("num_tx_dropped"),        STAT_COLORS.purple, r => r.num_tx_dropped]
+    ];
+}
+
+function percentOf(part, total) {
+    return r => (r[total] ? Math.round(1000 * r[part] / r[total]) / 10 : null);
+}
+
+function statTiles(obj) {
+    const keys = [
+        ...Object.keys(STAT_FIELDS).filter(k => k in obj),
+        ...Object.keys(obj).filter(k => !(k in STAT_FIELDS) && k !== "import_time_us" && k !== "time")
+    ];
+    return keys
+        .filter(k => obj[k] !== null && obj[k] !== undefined)
+        // A node without PSRAM reports 0 for both PSRAM fields.
+        .filter(k => !(k.startsWith("memory_psram") && !obj.memory_psram_total))
+        .map(k => {
+            const fmt = STAT_FIELDS[k]?.[1] || String;
+            return `<div class="stat-tile">
+                        <div class="stat-label">${escapeHtml(fieldLabel(k))}</div>
+                        <div class="stat-value">${escapeHtml(fmt(obj[k]))}</div>
+                    </div>`;
+        })
+        .join("");
+}
+
+function statsTable(headers, rows) {
+    if (!rows.length) return `<div class="stats-empty">—</div>`;
+    return `<div class="stats-table-wrap">
+                <table>
+                    <thead><tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join("")}</tr></thead>
+                    <tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody>
+                </table>
+            </div>`;
+}
+
+// title is already translated; subtitleHtml is already escaped.
+function addStatsPanel(parent, icon, title, subtitleHtml, bodyHtml) {
+    parent.insertAdjacentHTML("beforeend", `
+        <div class="stats-panel">
+            <div class="chart-header">
+                <span>${icon} ${escapeHtml(title)}</span>
+                <span class="stats-age">${subtitleHtml}</span>
+            </div>
+            ${bodyHtml}
+        </div>`);
+}
+
+function timeAxis(rows) {
+    return {
+        x: rows.map(r => formatLocalTime(r.import_time_us)),
+        csvX: rows.map(r => new Date(r.import_time_us / 1000).toISOString())
+    };
+}
+
+function indexAxis(values) {
+    const x = values.map((_, i) => String(i + 1));
+    return { x, csvX: x, xName: MeshI18n.t("Slot") };
+}
+
+// defs: [name, color, row => value, yAxisIndex]
+function rowSeries(rows, defs) {
+    return defs.map(([name, color, value, yAxisIndex = 0]) => ({
+        name,
+        color,
+        yAxisIndex,
+        data: rows.map(r => {
+            const v = value(r);
+            return Number.isFinite(v) ? v : null;
+        })
+    }));
+}
+
+// Adds a chart with the same frame, Expand and Export CSV buttons as the charts above.
+// Series without any value are left out; a line chart needs at least two points.
+function addStatsChart(parent, { type, icon, title, subtitleHtml = "",
+                                 x, csvX = x, xName = MeshI18n.t("Time"), series,
+                                 yAxes = [""], kind = "line" }) {
+    const kept = series.filter(s => s.data.some(v => v !== null));
+    if (!kept.length || (kind === "line" && x.length < 2)) return;
+
+    const axes = [...new Set(kept.map(s => s.yAxisIndex || 0))].sort();
+
+    parent.insertAdjacentHTML("beforeend", `
+        <div class="chart-container">
+            <div class="chart-header">
+                <span>${icon} ${escapeHtml(title)}
+                    <span class="stats-age">${subtitleHtml}</span>
+                </span>
+                <div class="chart-actions">
+                    <button onclick="expandChart('${type}')">${MeshI18n.h("Expand")}</button>
+                    <button onclick="exportCSV('${type}')">${MeshI18n.h("Export CSV")}</button>
+                </div>
+            </div>
+            <div id="chart_${type}" style="height:340px;"></div>
+        </div>`);
+
+    const chart = echarts.init(document.getElementById(`chart_${type}`));
+    chart.setOption({
+        tooltip: { trigger: 'axis' },
+        legend: { type: 'scroll', data: kept.map(s => s.name), textStyle: { color: STATS_TEXT_COLOR } },
+        xAxis: { type: 'category', data: x, axisLabel: { color: STATS_TEXT_COLOR } },
+        yAxis: axes.map(a => ({
+            type: 'value',
+            name: yAxes[a] || "",
+            scale: kind === "line",
+            axisLabel: { color: STATS_TEXT_COLOR }
+        })),
+        series: kept.map(s => ({
+            name: s.name,
+            type: kind,
+            stack: s.stack,
+            smooth: kind === "line",
+            connectNulls: true,
+            showSymbol: x.length <= 60,
+            yAxisIndex: axes.indexOf(s.yAxisIndex || 0),
+            lineStyle: { width: 2, color: s.color },
+            itemStyle: { color: s.color },
+            data: s.data
+        }))
+    });
+    statsCharts.push(chart);
+
+    statsCsv[type] = {
+        header: [xName, ...kept.map(s => s.name)],
+        rows: csvX.map((xv, i) => [xv, ...kept.map(s => s.data[i] ?? "")])
+    };
+}
+
+function statsSubtitle(rows) {
+    const latest = rows[rows.length - 1];
+    const reports = MeshI18n.t("{count} reports in the last {days} days", {
+        count: rows.length,
+        days: DEVICE_STATS_WINDOW_DAYS
+    });
+    return escapeHtml(`${formatLastSeen(latest.import_time_us)} · ${reports}`);
+}
+
+// The section is shown before its charts are added: echarts sizes a chart from its
+// container when it is created, and a hidden container has no width.
+function renderLocalStats(rows) {
+    if (!rows.length) return;
+    const section = document.getElementById("local_stats_section");
+    section.style.display = "block";
+
+    addStatsPanel(section, "📊", MeshI18n.t("Local Stats"), statsSubtitle(rows),
+        `<div class="stats-grid">${statTiles(rows[rows.length - 1])}</div>`);
+
+    addStatsChart(section, {
+        type: "local_stats_packets", icon: "📦",
+        title: MeshI18n.t("Local Stats — Packet Counters"),
+        ...timeAxis(rows),
+        series: rowSeries(rows, packetCounterSeries()),
+        yAxes: [MeshI18n.t("Packets")]
+    });
+    addStatsChart(section, {
+        type: "local_stats_radio", icon: "📡",
+        title: MeshI18n.t("Local Stats — Noise Floor & Nodes"),
+        ...timeAxis(rows),
+        series: rowSeries(rows, [
+            [fieldLabel("noise_floor", "dBm"), STAT_COLORS.orange, r => r.noise_floor || null],
+            [fieldLabel("num_online_nodes"),   STAT_COLORS.green,  r => r.num_online_nodes, 1],
+            [fieldLabel("num_total_nodes"),    STAT_COLORS.blue,   r => r.num_total_nodes, 1]
+        ]),
+        yAxes: ["dBm", MeshI18n.t("Nodes")]
+    });
+    addStatsChart(section, {
+        type: "local_stats_heap", icon: "🧠",
+        title: MeshI18n.t("Local Stats — Heap"),
+        ...timeAxis(rows),
+        series: rowSeries(rows, [
+            [fieldLabel("heap_free_bytes", "KiB"), STAT_COLORS.cyan,   r => r.heap_free_bytes / 1024],
+            [fieldLabel("heap_free_bytes", "%"),   STAT_COLORS.yellow, percentOf("heap_free_bytes", "heap_total_bytes"), 1]
+        ]),
+        yAxes: ["KiB", "%"]
+    });
+}
+
+function renderLocalStatsExtended(rows) {
+    if (!rows.length) return;
+    const section = document.getElementById("local_stats_extended_section");
+    section.style.display = "block";
+
+    addStatsPanel(section, "🧩", MeshI18n.t("Extended Local Stats"), statsSubtitle(rows),
+        `<div class="stats-grid">${statTiles(rows[rows.length - 1])}</div>`);
+
+    addStatsChart(section, {
+        type: "local_stats_extended_resources", icon: "🧠",
+        title: MeshI18n.t("Extended Local Stats — CPU & Memory"),
+        ...timeAxis(rows),
+        series: rowSeries(rows, [
+            [fieldLabel("cpu_usage_percent", "%"), STAT_COLORS.red,    r => r.cpu_usage_percent],
+            [fieldLabel("memory_free_cheap", "%"), STAT_COLORS.green,  percentOf("memory_free_cheap", "memory_total")],
+            [fieldLabel("memory_psram_free", "%"), STAT_COLORS.purple, percentOf("memory_psram_free", "memory_psram_total")],
+            [fieldLabel("flash_used_bytes", "%"),  STAT_COLORS.yellow, percentOf("flash_used_bytes", "flash_total_bytes")]
+        ]),
+        yAxes: ["%"]
+    });
+    addStatsChart(section, {
+        type: "local_stats_extended_links", icon: "📶",
+        title: MeshI18n.t("Extended Local Stats — Wi-Fi & BLE"),
+        ...timeAxis(rows),
+        series: rowSeries(rows, [
+            [fieldLabel("wifi_rssi", "dBm"), STAT_COLORS.blue,   r => r.wifi_rssi || null],
+            [fieldLabel("ble_rssi", "dBm"),  STAT_COLORS.cyan,   r => r.ble_rssi || null],
+            [fieldLabel("wifi_drops"),       STAT_COLORS.orange, r => r.wifi_drops, 1]
+        ]),
+        yAxes: ["dBm", MeshI18n.t("Drops")]
+    });
+}
+
+function ondemandSubtitle(answer) {
+    let html = escapeHtml(formatLastSeen(answer.import_time_us));
+    if (answer.packets_received < answer.packet_total) {
+        html += ` · ${MeshI18n.h("{count} of {total} packets", {
+            count: answer.packets_received,
+            total: answer.packet_total
+        })}`;
+    }
+    if (answer.to_node_id && answer.to_node_id !== 4294967295) {
+        html += ` · ${MeshI18n.h("answer to")} ${nodeLink(answer.to_node_id)}`;
+    }
+    return html;
+}
+
+function renderOnDemandAnswer(section, answer) {
+    const known = ONDEMAND_TYPES[answer.data_type];
+    const icon = known ? known[0] : "🛰️";
+    // Unknown types keep their protocol name, which is not translated.
+    const title = known ? MeshI18n.t(known[1]) : answer.response_type;
+    const subtitleHtml = ondemandSubtitle(answer);
+    const data = answer.data || {};
+    const chart = { type: `ondemand_${answer.data_type}`, icon, title, subtitleHtml, kind: "bar" };
+
+    switch (answer.data_type) {
+        case "node_list": {
+            const entries = [...(data.node_list || [])].sort((a, b) => (b.last_heard || 0) - (a.last_heard || 0));
+            addStatsPanel(section, icon, title, subtitleHtml, statsTable(
+                [MeshI18n.t("Node"), MeshI18n.t("Short Name"), MeshI18n.t("Last Heard"), fieldLabel("snr"), fieldLabel("hop_count")],
+                entries.map(e => [
+                    nodeLink(e.node_id, e.long_name || e.short_name || null),
+                    escapeHtml(e.short_name || ""),
+                    e.last_heard ? escapeHtml(formatLocalTime(e.last_heard * 1e6)) : "—",
+                    e.snr !== undefined ? escapeHtml(fmtDb(e.snr)) : "—",
+                    escapeHtml(e.hops ?? "—")
+                ])
+            ));
+            return;
+        }
+        case "port_counter_history": {
+            const entries = [...(data.port_counter_history || [])].sort((a, b) => (b.count || 0) - (a.count || 0));
+            addStatsPanel(section, icon, title, subtitleHtml, statsTable(
+                [MeshI18n.t("Port"), MeshI18n.t("Packets")],
+                entries.map(e => [portLabel(e.port), escapeHtml(fmtNumber(e.count || 0))])
+            ));
+            return;
+        }
+        case "routing_errors": {
+            const entries = [...(data.routing_errors || [])].sort((a, b) => (b.counter || 0) - (a.counter || 0));
+            addStatsPanel(section, icon, title, subtitleHtml, statsTable(
+                [MeshI18n.t("Error"), MeshI18n.t("Count")],
+                entries.map(e => [escapeHtml(`${e.name} (${e.num})`), escapeHtml(fmtNumber(e.counter || 0))])
+            ));
+            return;
+        }
+        case "exchange_packet_log":
+            addStatsPanel(section, icon, title, subtitleHtml, statsTable(
+                [MeshI18n.t("From"), MeshI18n.t("To"), MeshI18n.t("Port")],
+                (data.exchange_list || []).map(e => [nodeLink(e.from_node), nodeLink(e.to_node), portLabel(e.port_num)])
+            ));
+            return;
+        case "rx_packet_history": {
+            const values = data.rx_packet_history || [];
+            addStatsChart(section, {
+                ...chart, ...indexAxis(values),
+                series: [{ name: MeshI18n.t("Packets"), color: STAT_COLORS.blue, data: values }],
+                yAxes: [MeshI18n.t("Packets")]
+            });
+            return;
+        }
+        case "rx_avg_time_history": {
+            const values = data.rx_avg_history || [];
+            addStatsChart(section, {
+                ...chart, ...indexAxis(values),
+                series: [{ name: MeshI18n.t("Average RX time"), color: STAT_COLORS.green, data: values }]
+            });
+            return;
+        }
+        case "air_activity_history": {
+            const entries = data.air_activity_history || [];
+            addStatsChart(section, {
+                ...chart, ...indexAxis(entries),
+                series: [
+                    { name: MeshI18n.t("TX time"),     color: STAT_COLORS.blue,  stack: "air", data: entries.map(e => e.tx_time ?? null) },
+                    { name: MeshI18n.t("RX time"),     color: STAT_COLORS.green, stack: "air", data: entries.map(e => e.rx_time ?? null) },
+                    { name: MeshI18n.t("RX bad time"), color: STAT_COLORS.red,   stack: "air", data: entries.map(e => e.rxBad_time ?? null) }
+                ]
+            });
+            return;
+        }
+        default: {
+            const flat = Object.values(data).every(v => v === null || typeof v !== "object");
+            addStatsPanel(section, icon, title, subtitleHtml, flat
+                ? `<div class="stats-grid">${statTiles(data)}</div>`
+                : `<pre class="stats-pre">${escapeHtml(JSON.stringify(data, null, 2))}</pre>`);
+        }
+    }
+}
+
+function renderOnDemand(answers, nodeStatsRows) {
+    if (!answers.length) return;
+    const section = document.getElementById("ondemand_section");
+    section.style.display = "block";
+
+    section.insertAdjacentHTML("beforeend", `
+        <h2 class="stats-section-title">🛰️ ${MeshI18n.h("OnDemand Diagnostics")}</h2>`);
+
+    for (const answer of answers) {
+        renderOnDemandAnswer(section, answer);
+    }
+
+    addStatsChart(section, {
+        type: "node_stats_packets", icon: "📦",
+        title: MeshI18n.t("Node Stats — Packet Counters"),
+        ...timeAxis(nodeStatsRows),
+        series: rowSeries(nodeStatsRows, packetCounterSeries()),
+        yAxes: [MeshI18n.t("Packets")]
+    });
+    addStatsChart(section, {
+        type: "node_stats_resources", icon: "🔋",
+        title: MeshI18n.t("Node Stats — Battery, CPU & Memory"),
+        ...timeAxis(nodeStatsRows),
+        series: rowSeries(nodeStatsRows, [
+            [fieldLabel("battery_level", "%"),       STAT_COLORS.yellow, r => (r.battery_level > 100 ? null : r.battery_level)],
+            [fieldLabel("cpu_usage_percent", "%"),   STAT_COLORS.red,    r => r.cpu_usage_percent],
+            [fieldLabel("memory_free_cheap", "%"),   STAT_COLORS.green,  percentOf("memory_free_cheap", "memory_total")],
+            [fieldLabel("channel_utilization", "%"), STAT_COLORS.pink,   r => r.channel_utilization],
+            [fieldLabel("air_util_tx", "%"),         STAT_COLORS.blue,   r => r.air_util_tx]
+        ]),
+        yAxes: ["%"]
+    });
+}
+
+// nodeLink() labels a node from nodeMap; look up the nodes OnDemand answers refer to first.
+// NodesList entries carry their own names.
+async function loadOnDemandNodeNames(answers) {
+    const ids = new Set();
+    for (const answer of answers) {
+        ids.add(answer.to_node_id);
+        for (const e of answer.data?.exchange_list || []) {
+            ids.add(e.from_node);
+            ids.add(e.to_node);
+        }
+    }
+    const unknown = [...ids].filter(id => id && id !== 4294967295 && !(id in nodeMap));
+    await Promise.all(unknown.map(id => fetchNodeFromApi(id)));
+}
+
+async function loadDeviceStats() {
+    const sinceUs = (Date.now() - DEVICE_STATS_WINDOW_DAYS * 86400 * 1000) * 1000;
+
+    let data;
+    try {
+        const res = await fetch(`/api/node/${encodeURIComponent(fromNodeId)}/local_stats?since=${sinceUs}`);
+        if (!res.ok) return;
+        data = await res.json();
+    } catch (err) {
+        console.error("Failed to load device stats:", err);
+        return;
+    }
+
+    renderLocalStats(data.local_stats || []);
+    renderLocalStatsExtended(data.local_stats_extended || []);
+    await loadOnDemandNodeNames(data.ondemand || []);
+    renderOnDemand(data.ondemand || [], data.node_stats || []);
+
+    window.addEventListener("resize", () => statsCharts.forEach(c => c.resize()));
+}
+
+
+
+/* ======================================================
    EXPAND / EXPORT BUTTONS
    ====================================================== */
 
@@ -1400,6 +1964,10 @@ function exportCSV(type){
             ]);
         }
     }
+    else if (statsCsv[type]) {
+        rows.length = 0;
+        rows.push(statsCsv[type].header, ...statsCsv[type].rows);
+    }
 
     const csv  = csvFromRows(rows);
     const blob = new Blob([csv], { type:"text/csv" });
@@ -1449,6 +2017,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         initPacketPortFilter();
         await reloadPackets();
         await loadTelemetryCharts();
+        await loadDeviceStats();
         await loadNeighborTimeSeries();
         await loadPacketHistogram();
 

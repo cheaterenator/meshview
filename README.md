@@ -4,6 +4,13 @@
 
 The project serves as a real-time monitoring and diagnostic tool for the Meshtastic mesh network. It provides detailed insights into network activity, including message traffic, node positions, and telemetry data.
 
+### MT_SW additions (on top of 4.0.0)
+
+Local changes for the MT_SW firmware fork, not part of the upstream release.
+
+- Device statistics: the node page shows `LocalStats` telemetry and, for MT_SW firmware, `LocalStatsExtended` telemetry and OnDemand diagnostic answers (port 354), with tiles for the latest values and charts over the last seven days, served by `/api/node/{node_id}/local_stats`. The MT_SW protobufs live in `scripts/mtsw_protos/` and are regenerated with `scripts/update_mtsw_protobufs.py`.
+- Language support: added Polish translations (`language = pl`).
+
 ### Version 4.0.0 — November 2026
 
 - Interface: redesigned the dashboard, maps, chat, node directory, packet inspector, and reports, with a shared day/night theme and improved mobile layouts.

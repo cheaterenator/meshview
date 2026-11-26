@@ -9,8 +9,14 @@ from meshtastic.protobuf.mesh_pb2 import (
     User,
 )
 from meshtastic.protobuf.mqtt_pb2 import MapReport
+from meshtastic.protobuf.mtsw_telemetry_pb2 import TelemetryExtension
+from meshtastic.protobuf.ondemand_pb2 import OnDemand
 from meshtastic.protobuf.portnums_pb2 import PortNum
 from meshtastic.protobuf.telemetry_pb2 import Telemetry
+
+# MT_SW firmware answers OnDemand diagnostic requests on this port. Upstream portnums.proto
+# has no name for it, so it is not in PortNum.
+ONDEMAND_PORTNUM = 354
 
 
 def text_message(payload):
@@ -30,15 +36,28 @@ def route_discovery(payload):
     return route
 
 
+def telemetry(payload):
+    # MT_SW firmware also sends Telemetry variants upstream does not define (local_stats_extended).
+    # Upstream Telemetry keeps them as unknown fields and shows no variant, so read those packets
+    # with the extension message instead.
+    message = Telemetry.FromString(payload)
+    if message.WhichOneof("variant") is None:
+        extension = TelemetryExtension.FromString(payload)
+        if extension.WhichOneof("variant") is not None:
+            return extension
+    return message
+
+
 DECODE_MAP = {
     PortNum.POSITION_APP: Position.FromString,
     PortNum.NEIGHBORINFO_APP: NeighborInfo.FromString,
     PortNum.NODEINFO_APP: User.FromString,
-    PortNum.TELEMETRY_APP: Telemetry.FromString,
+    PortNum.TELEMETRY_APP: telemetry,
     PortNum.TRACEROUTE_APP: route_discovery,
     PortNum.ROUTING_APP: Routing.FromString,
     PortNum.TEXT_MESSAGE_APP: text_message,
     PortNum.MAP_REPORT_APP: MapReport.FromString,
+    ONDEMAND_PORTNUM: OnDemand.FromString,
 }
 
 

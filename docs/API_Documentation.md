@@ -2,7 +2,7 @@
 
 Base URL: `http(s)://<host>`
 
-This reference covers all 16 GET routes registered in `meshview/web_api/api.py`,
+This reference covers all 17 GET routes registered in `meshview/web_api/api.py`,
 including `/health` and `/version`. The browser version is served at `/api.html`.
 Responses below are illustrative examples; actual values depend on stored data.
 Regenerate the browser reference after editing this file with
@@ -753,3 +753,101 @@ an excessive radius/step ratio; HTTP 404 for an unknown node or missing/zero-val
 stored coordinates; HTTP 503 when `pyitm` is unavailable. Dependency availability is checked
 before numeric query validation and node lookup. Unexpected model/storage failures
 can return HTTP 500.
+
+---
+
+## 14. Node Device Statistics (MT_SW)
+
+### GET `/api/node/{node_id}/local_stats`
+
+Returns the device statistics a node sent: `LocalStats` telemetry, the MT_SW firmware's
+`LocalStatsExtended` telemetry, and its answers to MT_SW OnDemand diagnostic requests on
+port 354 (see `scripts/mtsw_protos/ondemand.proto`). This route is a local MT_SW addition,
+not part of upstream Meshview.
+
+Path Parameters
+
+- `node_id` (required, int): Node number in decimal or `0x` hexadecimal form.
+
+Query Parameters
+
+- `since` (optional, int): Only packets imported after this microsecond timestamp.
+  Default: the last 7 days.
+
+Notes
+
+- Up to 1000 telemetry and 1000 OnDemand packets are read.
+- `local_stats`, `local_stats_extended`, and `node_stats` (the `RESPONSE_NODE_STATS`
+  answers) are time series, oldest first. Each entry has `import_time_us` plus the
+  protobuf fields under their proto names.
+- Fields without presence are always included, so a `0` is a reading, not a missing
+  value. `NodeStats` fields are optional and appear only when the node sent them.
+- `ondemand` holds the newest answer of every response type, ordered by type. An answer
+  sent in several packets (`packet_total` greater than 1) is merged from the parts that
+  arrived within 10 minutes of the newest one; `packets_received` says how many were found.
+- `data_type` names the `OnDemandResponse.response_data` field that `data` holds. Routing
+  error entries also get the `name` of their `Routing.Error`.
+
+Response Example
+
+```json
+{
+  "node_id": 1234,
+  "since": 1735765323456789,
+  "local_stats": [
+    {
+      "import_time_us": 1736370123456789,
+      "time": 1736370120,
+      "uptime_seconds": 86400,
+      "channel_utilization": 12.5,
+      "air_util_tx": 1.2,
+      "num_packets_tx": 310,
+      "num_packets_rx": 2140,
+      "num_packets_rx_bad": 12,
+      "num_online_nodes": 24,
+      "num_total_nodes": 80,
+      "num_rx_dupe": 640,
+      "num_tx_relay": 150,
+      "num_tx_relay_canceled": 40,
+      "heap_total_bytes": 327680,
+      "heap_free_bytes": 120000,
+      "num_tx_dropped": 0,
+      "noise_floor": -112
+    }
+  ],
+  "local_stats_extended": [
+    {
+      "import_time_us": 1736370123456789,
+      "time": 1736370120,
+      "memory_free_cheap": 98000,
+      "memory_total": 327680,
+      "cpu_usage_percent": 7,
+      "flash_used_bytes": 1900000,
+      "flash_total_bytes": 4194304,
+      "memory_psram_free": 0,
+      "memory_psram_total": 0,
+      "wifi_rssi": -61,
+      "wifi_drops": 2,
+      "wifi_drop_reason": 200,
+      "ble_rssi": 0
+    }
+  ],
+  "node_stats": [
+    { "import_time_us": 1736370123456789, "battery_level": 87, "voltage": 4.01, "uptime_seconds": 86400 }
+  ],
+  "ondemand": [
+    {
+      "import_time_us": 1736370123456789,
+      "to_node_id": 5678,
+      "response_type": "RESPONSE_PING",
+      "packet_total": 1,
+      "packets_received": 1,
+      "data_type": "ping",
+      "data": { "rx_rssi": -98, "snr": 6.25, "hop_count": 1 }
+    }
+  ]
+}
+```
+
+Errors: HTTP 400 for invalid node IDs or a non-integer `since`; HTTP 500 for storage
+failures.

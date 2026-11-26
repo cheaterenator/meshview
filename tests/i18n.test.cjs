@@ -84,7 +84,7 @@ test('map layer registration translates labels while preserving providers and ov
     const path = require('node:path');
     const template = fs.readFileSync(path.join(__dirname, '../meshview/templates/map-view.html'), 'utf8');
     const registration = template.slice(template.indexOf('var overlayLayers ='), template.indexOf('// Data structures'));
-    for (const language of ['en', 'es', 'ru']) {
+    for (const language of ['en', 'es', 'pl', 'ru']) {
         const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, `../meshview/lang/${language}.json`))).ui;
         const {api} = boot({catalog, language});
         const nodeLayer = {}, packetSeenLayer = {}, trafficHeatLayer = {};
@@ -114,7 +114,7 @@ test('fresh map catalog replaces layer labels missing from the startup catalog',
     const template = fs.readFileSync(path.join(__dirname, '../meshview/templates/map-view.html'), 'utf8');
     const loader = template.slice(template.indexOf('let mapTranslations = {};'), template.indexOf('var map = L.map'));
     const registration = template.slice(template.indexOf('var overlayLayers ='), template.indexOf('// Data structures'));
-    for (const language of ['en', 'es', 'ru']) {
+    for (const language of ['en', 'es', 'pl', 'ru']) {
         const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, `../meshview/lang/${language}.json`)));
         const {api} = boot({catalog: {Nodes: catalog.ui.Nodes}, language});
         const nodeLayer = {}, packetSeenLayer = {}, trafficHeatLayer = {};

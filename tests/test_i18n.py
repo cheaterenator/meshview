@@ -12,7 +12,7 @@ from meshview.i18n import load_catalogs
 
 ROOT = Path(__file__).resolve().parents[1]
 LANG_DIR = ROOT / "meshview" / "lang"
-LANGUAGES = ("en", "es", "ru")
+LANGUAGES = ("en", "es", "pl", "ru")
 
 
 def unique_keys(pairs):
